@@ -14,6 +14,7 @@ security behavior.
    3. [Start the stack and the UI](#13-start-the-stack-and-the-ui)
    4. [Stop](#14-stop)
    5. [Other available commands](#15-other-available-commands)
+   6. [Demo: Using the UI](#16-demo-using-the-ui)
 2. [What the prototype explores](#2-what-the-prototype-explores)
 3. [Run without the stack (mock)](#3-run-without-the-stack-mock)
    1. [FastAPI host with server-side sessions](#31-fastapi-host-with-server-side-sessions)
@@ -171,6 +172,26 @@ unless `ENGINE=docker` or `ENGINE=podman` is set. `make` alone lists them.
 
 See [section 4, Local test stack](#4-local-test-stack-zitadel--citius-server) below and
 `citius-server/bootstrap/zitadel/README.md` for details and troubleshooting.
+
+### 1.6 Demo: Using the UI
+
+The demo follows three demo users, each signed in in its own browser:
+
+1. The **CISO** creates the policy `demo-signing-policy`, then the key
+   `demo-signing-key` under it. The key creation request names only the policy
+   and the intent (standard signature); the policy picks the algorithm and the
+   provider.
+2. A first application, the **Producer**, uses the key to sign messages.
+3. A second application, the **Consumer**, verifies the signatures it receives
+   from the Producer.
+4. The CISO then **transforms** the key: it changes the signature algorithm, here
+   to the quantum-safe ML-DSA-65. The Producer and the Consumer keep sending the
+   same requests; their interface does not change.
+
+<video src="resources/demo-narrated.mp4" controls width="100%"></video>
+
+If the video does not play above, open
+[resources/demo-narrated.mp4](resources/demo-narrated.mp4).
 
 ## 2. What the prototype explores
 
