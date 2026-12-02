@@ -187,11 +187,9 @@ The demo follows three demo users, each signed in in its own browser:
 4. The CISO then **transforms** the key: it changes the signature algorithm, here
    to the quantum-safe ML-DSA-65. The Producer and the Consumer keep sending the
    same requests; their interface does not change.
+   
+https://github.com/user-attachments/assets/ec14749c-e3d2-4a4b-bab4-6c18e470e40c
 
-<video src="resources/demo-narrated.mp4" controls width="100%"></video>
-
-If the video does not play above, open
-[resources/demo-narrated.mp4](resources/demo-narrated.mp4).
 
 ## 2. What the prototype explores
 
