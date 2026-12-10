@@ -1,0 +1,111 @@
+---
+name: citius-ui-conventions
+description: "Use before changing, reviewing or planning citius-ui, the Python Gradio/FastAPI console for Citius. Covers SDK boundaries, browser state, workbench and showcase contracts, OIDC, Mermaid diagrams, security and repository checks."
+---
+
+# Citius UI conventions
+
+## What this repository is
+
+Snapshot: `citius-ui` at `e3587eb`.
+Python 3.11+, Gradio 5, FastAPI and the async Citius Python SDK.
+The `citius-ui` command is the live, session-protected host.
+`citius-ui-mock` and `citius-ui-layout-mock` are separate demonstration tools.
+The mock-only opening of `README.md` does not describe the live entry point.
+Source and executable checks win over older implementation-plan prose.
+
+The browser talks to FastAPI/Gradio, not directly to gRPC.
+`grpc_client/client.py` adapts configuration and session tokens to five SDK clients.
+The server owns authorization, policy evaluation, template selection and crypto.
+The UI builds requests, reports outcomes, preserves artifacts and demonstrates flows.
+It does not provision Zitadel identities or start the Citius stack.
+
+## Layout map
+
+Paths below are relative to `src/citius_ui/` unless stated otherwise.
+
+| Path | Owns | May depend on |
+|---|---|---|
+| `config.py` | Validated, non-secret environment configuration | stdlib |
+| `actions/model.py`, `registry.py`, `artifacts.py` | Transport-independent action, result and bundle vocabulary | stdlib; action models |
+| `actions/executor.py` | Invoke, normalize fallback errors, extract artifacts, record history | action models; redaction; history |
+| `history/` | Session-keyed, bounded, in-memory records | action models and artifacts; stdlib |
+| `auth/` | Personas, opaque sessions, refresh, PKCE/JWKS, redaction | stdlib; HTTPX; PyJWT |
+| `grpc_client/` | SDK configuration, token adapter, error/byte rendering | SDK; generated error types; configuration; action results |
+| `workbench/forms.py`, `catalogue.py` | Form specifications, examples, request assembly, live choices | SDK catalogue reads; stdlib |
+| `workbench/actions.py` | SDK/proto request construction and action registration | SDK; generated protobuf; action models; inventory helpers |
+| `workbench/app.py`, `history_view.py` | Gradio composition, callbacks, presentation and exports | application layers; Gradio; showcase views |
+| `showcases/` | Choose/Use/Govern/Transform/Move/Know runbooks, replay, diagrams, CBOM | action vocabulary; workbench forms; SDK for replay/inventory |
+| `main.py` | FastAPI composition, session middleware, login/callback/logout | auth; config; history; workbench |
+| `single_user_app.py`, `mock_engine.py`, `workbench/mock_surface.py` | Explicitly non-security mock surfaces | Gradio; stdlib; mock engine |
+| `tests/`, `docs/` | Flat pytest suite; manual hosted-login runbook | test dependencies; public application seams |
+
+These are feature modules, not the Go core's mechanically enforced DDD contexts.
+There is no depguard or import-boundary linter in this repository.
+See [architecture](./references/architecture.md) for actual imports and Boundary-pattern differences.
+
+## Before you change code
+
+1. Read [hard rules](./RULES.md), [contracts](./references/contracts.md) and the relevant source.
+2. Check which entry point is affected: live host, identity mock or layout-only mock.
+3. Trace a live call: form → request builder → registered action → SDK → executor/history → view.
+4. Keep auth tokens in `SessionStore`; use `Session.history_id` for operation history.
+5. Check `IMPLEMENTED`, `CONTRACT_ONLY`, permissions, forms and runbook steps together.
+6. Preserve protobuf field names, optional presence and the complete producer bundle.
+7. Read `docs/phase7-e2e-login.md` for real-browser login work; passwords are entered by a human.
+8. Establish the existing check baseline before changing code. Do not fix unrelated findings silently.
+
+For an RPC addition, update the binding and its form/examples/tests, not a second mock evaluator.
+Compiled `citius_api` messages come through the SDK dependency; there is no UI-local generator.
+The editable SDK source currently requires `../citius-python-sdk`.
+Do not assume a checkout of only this repository can reproduce the CI install step.
+
+## Before you commit
+
+Run from the repository root in a prepared development checkout.
+These are the commands in `.github/workflows/ci.yml:20`:
+
+```sh
+uv sync --extra dev --locked
+uv run ruff format --check src tests
+uv run ruff check src tests
+uv run mypy
+uv run pytest -q
+uv build
+```
+
+CI additionally runs `gitleaks/gitleaks-action@v2`; no local Gitleaks command is specified.
+There is no tracked pre-commit/pre-push quality hook or Makefile gate.
+See [checks](./references/checks.md) for local setup and known failures. Do not format unrelated files.
+Do not weaken the configured Python 3.11 mypy target to hide its current failure.
+
+## Most important rules
+
+1. **UI-1:** Keep action vocabulary and history independent of Gradio and SDK transports.
+2. **UI-2:** One browser identity; server-side opaque sessions; no credentials in `gr.State`.
+3. **UI-3:** Bind clients to the current session, fetch its token per RPC, and close clients in `finally`.
+4. **UI-4:** Validate hosted ID tokens with PKCE-bound nonce, JWKS signature, issuer, audience and expiry.
+5. **UI-5:** Live Workbench and Run step calls share `ActionExecutor` and session history.
+6. **UI-6:** Preserve value, key name/version, complete metadata and message/digest in producer bundles.
+7. **UI-7:** Report real SDK status codes and verification values; do not guess authorization decisions.
+8. **UI-8:** Keep forms, registry, examples and runbooks aligned; show unsupported RPCs honestly.
+9. **UI-9:** Keep Python/Gradio bounds, Ruff E/F/I settings and configured strict mypy checks.
+10. **UI-10:** Mermaid bands use translucent RGBA: passed/next 0.22, differs 0.28, failed 0.24.
+11. **UI-11:** Inventory is read-only; unreadable catalogue data stays unknown, not invented.
+12. **UI-12:** Mock engines and development sign-in are local aids, not security evidence.
+13. **R3.2:** Reject unsupported or unused request fields; never silently discard them.
+14. **R5.5:** Never log keys, PINs or credentials; use deployment/environment/file references.
+15. **R4.5:** Never loosen tests to pass; agents do not edit conformance cases.
+
+The [full catalogue](./references/rules.md) records evidence and distinguishes tests from review.
+Shared R-numbered rules retain the workspace golden-rule IDs.
+
+
+## Reference files
+
+- [Architecture and Boundary mapping](./references/architecture.md)
+- [Full rule catalogue](./references/rules.md)
+- [Public and wire contracts](./references/contracts.md)
+- [Checks, environment and exact commands](./references/checks.md)
+- [Security and audit limits](./references/security.md)
+- [Findings and doc/code disagreements](./references/findings.md)

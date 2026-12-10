@@ -1,0 +1,95 @@
+# Architecture
+
+Snapshot: `citius-ui` `e3587eb`. Paths are relative to the Citius workspace root.
+The graph was queried first; imports and implementation were then checked in source.
+Python language-server import audits can include unrelated workspace projects; confirm the scope
+before using them as dependency evidence. Source AST import analysis confirmed the map below.
+
+## Responsibilities and dependency direction
+
+This is a console/client application, not a server-side cryptographic domain implementation.
+The feature boundaries are action vocabulary, session identity, history, workbench and showcases.
+They are not Go-core aggregate boundaries with sibling-import prohibitions.
+
+| Module | Responsibility | Actual dependencies | Evidence |
+|---|---|---|---|
+| `config` | Frozen validated runtime configuration | stdlib dataclasses, environment and paths | `citius-ui/src/citius_ui/config.py:49`, `:74`, `:93` |
+| `actions.model` | `RpcAction`, `RpcResult`, status and availability enums | stdlib only | `citius-ui/src/citius_ui/actions/model.py:11`, `:21`, `:52` |
+| `actions.registry`, `artifacts` | Qualified RPC identity; reusable value/metadata bundles | action model; stdlib | `citius-ui/src/citius_ui/actions/registry.py:10`, `citius-ui/src/citius_ui/actions/artifacts.py:25` |
+| `actions.executor` | Callback orchestration and recording | action models; auth redactor; history model/store | `citius-ui/src/citius_ui/actions/executor.py:11`, `:37`, `:47` |
+| `history` | Bounded session-keyed records, newest-first reads | action result/artifact types; stdlib | `citius-ui/src/citius_ui/history/model.py:9`, `citius-ui/src/citius_ui/history/memory_store.py:10` |
+| `auth.sessions` | Opaque IDs, tokens, expiry, per-session serialized refresh | stdlib threading, asyncio, secrets | `citius-ui/src/citius_ui/auth/sessions.py:71`, `:93`, `:183` |
+| `auth.oidc` | Config, PKCE, token HTTP calls, JWKS validation and claims | HTTPX; PyJWT; stdlib | `citius-ui/src/citius_ui/auth/oidc.py:21`, `:132`, `:226`, `:438` |
+| `grpc_client.client` | UI→SDK config and token-provider adapter | five SDK service clients; UI config | `citius-ui/src/citius_ui/grpc_client/client.py:12`, `:34`, `:51` |
+| `grpc_client.serialization` | SDK errors→UI status and byte views | SDK errors; grpc; action models | `citius-ui/src/citius_ui/grpc_client/serialization.py:7`, `:28`, `:54` |
+| `workbench.forms` | Declarative fields/examples and ordered request assembly | stdlib; catalogue name constants | `citius-ui/src/citius_ui/workbench/forms.py:96`, `:1106` |
+| `workbench.catalogue` | Read live provider/scope choices; retain static fallback | SDK enum and error classes | `citius-ui/src/citius_ui/workbench/catalogue.py:17`, `:52` |
+| `workbench.actions` | Transport adapter: proto construction, overrides, normalization, binding | generated `citius_api`; SDK; actions; inventory helper | `citius-ui/src/citius_ui/workbench/actions.py:17`, `:33`, `:363`, `:543` |
+| `workbench.app` | Gradio view composition and per-callback wiring | all application layers; Gradio; protobuf JSON | `citius-ui/src/citius_ui/workbench/app.py:34`, `:38`, `:648` |
+| `showcases.model`, `runbooks` | Declarative steps, expected outcomes, proofs, prerequisites | stdlib; action availability | `citius-ui/src/citius_ui/showcases/model.py:1`, `citius-ui/src/citius_ui/showcases/runbooks.py:1` |
+| `showcases.replay`, `diagram`, `inventory` | Reuse forms/actions, judge results, draw proofs, read inventory/CBOM | workbench forms/actions; SDK for replay/inventory | `citius-ui/src/citius_ui/showcases/replay.py:36`, `:94`, `:173`, `citius-ui/src/citius_ui/showcases/inventory.py:214` |
+| `main` | FastAPI composition and security middleware | auth; config; history; workbench | `citius-ui/src/citius_ui/main.py:23`, `:95`, `:155`, `:375` |
+| mock paths | Deliberate simulation/layout review only | Gradio and mock engine; no live SDK transport | `citius-ui/src/citius_ui/mock_engine.py:1`, `citius-ui/src/citius_ui/workbench/mock_surface.py:12` |
+
+No depguard rule names apply here. Ruff enables E/F/I, not dependency rules
+(`citius-ui/pyproject.toml:52`). Layering is review-only.
+`actions/__init__.py` intentionally does not import the executor: history imports action models,
+and importing the executor there would create an initialization cycle
+(`citius-ui/src/citius_ui/actions/__init__.py:3`).
+
+## Live RPC flow
+
+1. FastAPI middleware rejects unauthenticated non-public paths, including Gradio API routes.
+2. A callback re-resolves the opaque cookie in `SessionStore`.
+3. `forms.build_request` creates an ordered dictionary from validated form fields.
+4. The callback creates `CitiusClients` using this session's token provider.
+5. `build_registry` binds actions to those clients; builders construct SDK/protobuf requests.
+6. `ActionExecutor` invokes the action, extracts successful artifacts and records redacted snapshots.
+7. The response/history/diagram views render outcomes. SDK clients close in `finally`.
+
+Evidence: `citius-ui/src/citius_ui/workbench/app.py:679`, `:714`, `:730`;
+`citius-ui/src/citius_ui/actions/executor.py:65`, `:86`.
+`CitiusClients` currently opens five service clients, not one long-lived browser-shared channel
+(`citius-ui/src/citius_ui/grpc_client/client.py:57`).
+
+Proto↔UI conversion lives in `workbench/actions.py` and the SDK, not the transport-independent models.
+Request previews reuse `REQUEST_BUILDERS`; they do not implement a second wire schema
+(`citius-ui/src/citius_ui/workbench/app.py:610`, `citius-ui/src/citius_ui/workbench/actions.py:1045`).
+The live UI must not duplicate server policy, provider matching or authorization logic
+(`citius-ui/IMPLEMENTATION_PLAN.md:185`).
+
+## State ownership
+
+| State | Scope/lifetime | Evidence |
+|---|---|---|
+| Sessions and raw tokens | Server process, indexed by opaque cookie ID; expired entries removed on lookup | `citius-ui/src/citius_ui/auth/sessions.py:74`, `:114` |
+| Operation history | Server process; keyed by random `Session.history_id`; 200 records per session by default | `citius-ui/src/citius_ui/auth/sessions.py:94`, `citius-ui/src/citius_ui/history/memory_store.py:17` |
+| Runbook results and bundles | Gradio page/session `gr.State`, not another persona's state | `citius-ui/src/citius_ui/workbench/app.py:975`, `:998` |
+| Producer dropdown bundles/property selection | Gradio `gr.State` | `citius-ui/src/citius_ui/workbench/app.py:591`, `:851` |
+| Mock keys/policies/versions | Shared mock-process dictionary under a lock | `citius-ui/src/citius_ui/single_user_app.py:65` |
+| Mock login/history/artifacts | Browser Gradio state | `citius-ui/src/citius_ui/single_user_app.py:293` |
+| CBOM files | One process-global temporary directory; not currently per-session | `citius-ui/src/citius_ui/workbench/app.py:106`, `:109` |
+
+Logout removes the session but not its history; history has no global session-count/TTL limit.
+These are retention limitations, not a persistent/auditable store.
+
+## Boundary-pattern mapping
+
+Reference pattern source: `citius-server/Boundary-Patterns/Boundary (HashiCorp)/Overview design patterns.md:3`.
+Use the workspace golden rules over conflicting generic Boundary handler advice.
+
+| Pattern | What this repository actually does | Evidence / limit |
+|---|---|---|
+| Ports/adapters | Async `RpcAction.invoke` and token supplier are callable seams; SDK binding is separate | `citius-ui/src/citius_ui/actions/model.py:56`, `citius-ui/src/citius_ui/grpc_client/client.py:21` |
+| Per-request factories | Clients are created per live callback with the current session supplier | `citius-ui/src/citius_ui/workbench/app.py:672` |
+| Constructor injection | `build_app` takes config/store; executor takes history | `citius-ui/src/citius_ui/main.py:95`, `citius-ui/src/citius_ui/actions/executor.py:44` |
+| Thin handlers | Composition routes delegate to auth/builders/executor; large view module still orchestrates and renders | `citius-ui/src/citius_ui/main.py:374`, `citius-ui/src/citius_ui/workbench/app.py:648` |
+| Repository pattern | Concrete in-memory stores, not read/write repository interfaces or DB adapters | `citius-ui/src/citius_ui/history/memory_store.py:10`, `citius-ui/src/citius_ui/auth/sessions.py:71` |
+| Structured errors with operation context | SDK exception hierarchy→`RpcResult`; no Go domain `op`/`Wrap` chain | `citius-ui/src/citius_ui/grpc_client/serialization.py:54` |
+| Functional options | Frozen dataclasses and keyword parameters, not Go functional options | `citius-ui/src/citius_ui/config.py:48` |
+| Storage proto/KMS wrappers | Not implemented; tokens and history are plain in-memory Python values | `citius-ui/src/citius_ui/auth/sessions.py:29`, `citius-ui/src/citius_ui/history/model.py:14` |
+| Transaction retries/oplog/audit sinks | Not implemented; history append is not a durable ordered audit log | `citius-ui/src/citius_ui/history/memory_store.py:23` |
+
+Standalone replay deliberately calls actions directly without `ActionExecutor` history
+(`citius-ui/src/citius_ui/showcases/replay.py:73`). Live Run step injects the executor instead
+(`citius-ui/src/citius_ui/workbench/app.py:1060`). That is an explicit mode difference.
