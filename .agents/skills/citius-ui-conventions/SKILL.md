@@ -7,18 +7,17 @@ description: "Use before changing, reviewing or planning citius-ui, the Python G
 
 ## What this repository is
 
-Snapshot: `citius-ui` at `e3587eb`.
-Python 3.11+, Gradio 5, FastAPI and the async Citius Python SDK.
+Python, Gradio, FastAPI and the async Citius Python SDK; `pyproject.toml` pins the supported versions.
 The `citius-ui` command is the live, session-protected host.
 `citius-ui-mock` and `citius-ui-layout-mock` are separate demonstration tools.
-The mock-only opening of `README.md` does not describe the live entry point.
 Source and executable checks win over older implementation-plan prose.
 
 The browser talks to FastAPI/Gradio, not directly to gRPC.
 `grpc_client/client.py` adapts configuration and session tokens to five SDK clients.
 The server owns authorization, policy evaluation, template selection and crypto.
 The UI builds requests, reports outcomes, preserves artifacts and demonstrates flows.
-It does not provision Zitadel identities or start the Citius stack.
+The application never provisions Zitadel identities. `make start` (`scripts.sh`) starts the local
+Zitadel + citius-server stack from the `citius-server` submodule, then the UI; `make help` lists the targets.
 
 ## Layout map
 
@@ -39,6 +38,8 @@ Paths below are relative to `src/citius_ui/` unless stated otherwise.
 | `main.py` | FastAPI composition, session middleware, login/callback/logout | auth; config; history; workbench |
 | `single_user_app.py`, `mock_engine.py`, `workbench/mock_surface.py` | Explicitly non-security mock surfaces | Gradio; stdlib; mock engine |
 | `tests/`, `docs/` | Flat pytest suite; manual hosted-login runbook | test dependencies; public application seams |
+| `citius-python-sdk/`, `citius-server/` (repository root) | Git submodules: the SDK, installed editable, and the server used for the local stack | — |
+| `Makefile`, `scripts.sh`, `start-citius-ui.sh` (repository root) | Local stack start/stop/reset and the live UI launcher | the `citius-server` submodule's bootstrap; jq; uv |
 
 These are feature modules, not the Go core's mechanically enforced DDD contexts.
 There is no depguard or import-boundary linter in this repository.
@@ -57,15 +58,16 @@ See [architecture](./references/architecture.md) for actual imports and Boundary
 
 For an RPC addition, update the binding and its form/examples/tests, not a second mock evaluator.
 Compiled `citius_api` messages come through the SDK dependency; there is no UI-local generator.
-The editable SDK source currently requires `../citius-python-sdk`.
-Do not assume a checkout of only this repository can reproduce the CI install step.
+The SDK is the `citius-python-sdk` submodule (`pyproject.toml` `tool.uv.sources`): run
+`git submodule update --init` before installing.
 
 ## Before you commit
 
 Run from the repository root in a prepared development checkout.
-These are the commands in `.github/workflows/ci.yml:20`:
+These are the commands of the `quality` job in `.github/workflows/ci.yml`, which also pins the Python version:
 
 ```sh
+git submodule update --init --depth 1 citius-python-sdk
 uv sync --extra dev --locked
 uv run ruff format --check src tests
 uv run ruff check src tests
@@ -74,10 +76,10 @@ uv run pytest -q
 uv build
 ```
 
-CI additionally runs `gitleaks/gitleaks-action@v2`; no local Gitleaks command is specified.
-There is no tracked pre-commit/pre-push quality hook or Makefile gate.
-See [checks](./references/checks.md) for local setup and known failures. Do not format unrelated files.
-Do not weaken the configured Python 3.11 mypy target to hide its current failure.
+The Gitleaks step in CI is commented out, so no secret scan runs: check for secrets yourself.
+The Makefile only drives the local stack; there is no quality target and no pre-commit/pre-push hook.
+Use the Python version CI pins: a newer interpreter can resolve NumPy stubs that mypy's target rejects.
+See [checks](./references/checks.md) for local setup. Do not format unrelated files or weaken the mypy target.
 
 ## Most important rules
 
@@ -89,7 +91,7 @@ Do not weaken the configured Python 3.11 mypy target to hide its current failure
 6. **UI-6:** Preserve value, key name/version, complete metadata and message/digest in producer bundles.
 7. **UI-7:** Report real SDK status codes and verification values; do not guess authorization decisions.
 8. **UI-8:** Keep forms, registry, examples and runbooks aligned; show unsupported RPCs honestly.
-9. **UI-9:** Keep Python/Gradio bounds, Ruff E/F/I settings and configured strict mypy checks.
+9. **UI-9:** Keep the Python, Gradio, Ruff and strict mypy settings in `pyproject.toml`.
 10. **UI-10:** Mermaid bands use translucent RGBA: passed/next 0.22, differs 0.28, failed 0.24.
 11. **UI-11:** Inventory is read-only; unreadable catalogue data stays unknown, not invented.
 12. **UI-12:** Mock engines and development sign-in are local aids, not security evidence.

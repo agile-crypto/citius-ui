@@ -3,14 +3,14 @@
   "project": "citius-agent-project",
   "skills": {
     "agilecrypto-contracts": {
-      "sha": "60aa503",
+      "sha": "main@2026-12-10",
       "source": "in-house",
-      "hash": "95d677310d8d"
+      "hash": "952ae62eabb6"
     },
     "citius-ui-conventions": {
-      "sha": "e3587eb",
+      "sha": "e3cb3bc",
       "source": "in-house",
-      "hash": "c60450df782c"
+      "hash": "ef1d05a3f133"
     },
     "code-graph": {
       "sha": "",
@@ -20,8 +20,8 @@
     "factory-knowledge": {
       "sha": "",
       "source": "in-house",
-      "hash": "a215eef2e8eb"
+      "hash": "ae949441756c"
     }
   },
-  "agents_md": "0d38e8eff7cb"
+  "agents_md": "d9e273d98d82"
 }

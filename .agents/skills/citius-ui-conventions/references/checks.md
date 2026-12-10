@@ -1,11 +1,12 @@
 # Checks and local execution
 
-Snapshot: `citius-ui` `e3587eb`. Paths are workspace-relative.
+Paths are workspace-relative.
 
 ## Exact CI gate
 
-`.github/workflows/ci.yml` has one Ubuntu `quality` job on push and pull request.
-It checks out only this repository with full history, configures uv caching, then runs:
+`citius-ui/.github/workflows/ci.yml` has one Ubuntu `quality` job on push and pull request.
+It checks out the repository with full history, initializes only the `citius-python-sdk` submodule,
+sets up uv with caching and the Python version the workflow pins (the oldest supported one), then runs:
 
 ```sh
 uv sync --extra dev --locked
@@ -16,30 +17,29 @@ uv run pytest -q
 uv build
 ```
 
-Finally `gitleaks/gitleaks-action@v2` receives the GitHub token for secret scanning.
-Evidence: `citius-ui/.github/workflows/ci.yml:14`, `:17`, `:20`, `:26`.
-No pinned Python version/matrix, standalone SDK checkout, explicit dependency-boundary check,
-coverage threshold or browser-E2E job is present. Remote CI results were not fetched.
-No tracked Makefile, `.githooks/` quality checks or pre-commit configuration was found.
+The Gitleaks step is commented out, so CI runs no secret scan (`citius-ui/README.md` (§ 5. Test)).
+There is no Python version matrix, dependency-boundary check, coverage threshold or browser-E2E job.
+Remote CI results were not fetched.
+The `Makefile` only drives the local stack (`make help`: start, restart, stop, reset); it has no quality
+target. There is no `.githooks/` or pre-commit configuration.
 Do not advertise the Go repositories' `make ci`/pre-push checks as UI enforcement.
 
 ## Configured language checks
 
 | Check | Configuration | Evidence |
 |---|---|---|
-| Ruff formatting | 120 columns, py311 target; CI checks `src tests` | `citius-ui/pyproject.toml:47`; `citius-ui/.github/workflows/ci.yml:21` |
-| Ruff lint | E = pycodestyle errors, F = Pyflakes, I = import sorting | `citius-ui/pyproject.toml:51` |
-| Mypy | Strict, Python 3.11; explicit module/test list | `citius-ui/pyproject.toml:54` |
-| Mypy external imports | Missing-import ignores for Gradio, generated API, SDK, grpc and protobuf | `citius-ui/pyproject.toml:81` |
-| Pytest | `pythonpath=[src]`, flat `tests`, `asyncio_mode=auto` | `citius-ui/pyproject.toml:42` |
-| Packaging | Hatchling, `src/citius_ui`, three console entry points | `citius-ui/pyproject.toml:30`, `:35`, `:39` |
+| Ruff formatting | Line length and target version in `tool.ruff`; CI checks `src tests` | `citius-ui/pyproject.toml` (`tool.ruff`); `citius-ui/.github/workflows/ci.yml` |
+| Ruff lint | E = pycodestyle errors, F = Pyflakes, I = import sorting | `citius-ui/pyproject.toml` (`tool.ruff.lint`) |
+| Mypy | Strict; Python target and explicit module/test list in `tool.mypy` | `citius-ui/pyproject.toml` (`tool.mypy`) |
+| Mypy external imports | Missing-import ignores for Gradio, generated API, SDK, grpc and protobuf | `citius-ui/pyproject.toml` (`tool.mypy.overrides`) |
+| Pytest | `pythonpath=[src]`, flat `tests`, `asyncio_mode=auto` | `citius-ui/pyproject.toml` (`tool.pytest.ini_options`) |
+| Packaging | Hatchling, `src/citius_ui`, three console entry points | `citius-ui/pyproject.toml` (`project.scripts`, `build-system`, `tool.hatch.build.targets.wheel`) |
 
 Configured mypy inputs: config; actions/history/auth/grpc_client/showcases; workbench
 actions/history_view/forms; tests for config/redaction/registry/history/artifacts/executor/
 sessions/workbench actions/history view/runbooks/OIDC/forms.
 `main.py`, `workbench/app.py`, `catalogue.py`, mock paths and many tests are not explicitly listed.
-Imported files may still be analyzed; a diagnostic run did report `workbench/app.py`.
-This is not whole-repository strict type certification.
+Imported files may still be analyzed. This is not whole-repository strict type certification.
 
 ## Test coverage by kind
 
@@ -53,16 +53,20 @@ This is not whole-repository strict type certification.
 | Mock model | `test_mock_engine.py` | Interaction simulation only, not security or algorithm correctness |
 | Manual live login | `docs/phase7-e2e-login.md` | Human three-persona browser exercise against a separately prepared stack |
 
-Evidence: `citius-ui/tests/test_workbench_integration.py:28`, `:52`, `:65`;
-`citius-ui/tests/test_runbooks.py:66`, `:124`; `citius-ui/docs/phase7-e2e-login.md:3`.
+Evidence: `citius-ui/tests/test_workbench_integration.py` (`FakeCrypto.Sign`, `FakeCrypto`, `test_sign_then_verify_through_full_stack`);
+`citius-ui/tests/test_runbooks.py` (`test_every_step_prefills_a_valid_form_request`, `test_every_runbook_has_a_goal_whose_proofs_name_its_steps`); `citius-ui/docs/phase7-e2e-login.md` (§ Phase 7 — Browser end-to-end login runbook).
 Automated tests do not certify real Zitadel passwords, external provider crypto or FIPS mode.
 
 ## Running the checks locally
 
-The sibling `citius-python-sdk` checkout must be available at `../citius-python-sdk`.
-Run the CI commands with the repository root as working directory:
+The SDK is the `citius-python-sdk` git submodule, installed editable from `citius-python-sdk/`
+(`citius-ui/pyproject.toml` (`tool.uv.sources`)). Initialize it, then run the CI commands from the
+repository root. Use the Python version CI pins (`uv sync --python <version>`): with a newer interpreter,
+uv can resolve NumPy stubs that use syntax mypy's configured target rejects, and mypy stops before
+checking the project.
 
 ```sh
+git submodule update --init citius-python-sdk
 uv sync --extra dev --locked
 uv run ruff format --check src tests
 uv run ruff check src tests
@@ -74,21 +78,7 @@ uv build
 Ruff's `RUFF_NO_CACHE` environment boolean is `true`, not `1`. Format commands above are check-only.
 Existing unrelated edits must never be reformatted.
 
-## Observed results
+## Not established by these checks
 
-The observed local baseline used Python 3.12.14.
-
-| Check | Result |
-|---|---|
-| Ruff format | PASS: 57 files already formatted |
-| Ruff lint | PASS: all checks passed |
-| Configured mypy | FAIL before project checking: NumPy 2.5.3 `__init__.pyi:737` uses a Python-3.12 type statement, while configured target is 3.11 |
-| Diagnostic mypy `--python-version 3.12` | FAIL: 30 errors in 3 files, 38 checked; not a valid substitute for CI's target |
-| Pytest | PASS: 354 tests, 217 deprecation warnings, 155.95s |
-| Hatchling package build | PASS: wheel and sdist |
-| Gitleaks/remote CI | Unconfirmed; action configuration read, remote gate not executed |
-| Manual live Zitadel/visual UI | Unconfirmed; source and test wiring checked, no browser/password exercise performed |
-
-The NumPy failure is a lock/environment incompatibility, not proof of a remote CI result.
-The source-only install problem is independently visible: editable `../citius-python-sdk` with no
-sibling checkout step (`citius-ui/pyproject.toml:28`, `citius-ui/.github/workflows/ci.yml:14`).
+Remote CI results, live Zitadel sign-in and visual UI rendering. Record the baseline you observe
+before changing code; do not report a gate as green without running it.
